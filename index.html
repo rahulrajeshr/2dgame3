@@ -1,1 +1,1361 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Relic Exchange</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background: #101318;
+      color: #f3ead7;
+    }
 
+    * { box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      padding: 18px;
+      background:
+        radial-gradient(ellipse at 50% 20%, #28251f 0, #17191d 48%, #101216 100%);
+    }
+
+    main { width: min(100%, 1100px); }
+
+    h1 {
+      margin: 0 0 12px;
+      text-align: center;
+      color: #e8c987;
+      font: 700 clamp(20px, 3vw, 29px)/1.2 Georgia, serif;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    .frame {
+      overflow: hidden;
+      border: 1px solid #715b38;
+      border-radius: 12px;
+      background: #17191a;
+      box-shadow: 0 22px 80px #0009, 0 0 0 5px #181613;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 8 / 5;
+      touch-action: none;
+      cursor: default;
+    }
+
+    .help {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px 22px;
+      padding: 12px 8px 2px;
+      color: #b7b2a8;
+      font-size: 13px;
+      text-align: center;
+    }
+
+    .help b { color: #e9cd91; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>The Relic Exchange</h1>
+    <div class="frame">
+      <canvas id="game" width="960" height="600" aria-label="The Relic Exchange game"></canvas>
+    </div>
+    <div class="help">
+      <span><b>WASD / Arrows</b> move</span>
+      <span><b>E / Space</b> pick up or trade</span>
+      <span><b>Q / F</b> drop oldest relic</span>
+      <span><b>R</b> restart</span>
+    </div>
+  </main>
+  <script>
+    (() => {
+      "use strict";
+
+      const canvas = document.querySelector("#game");
+      const ctx = canvas.getContext("2d");
+      const WIDTH = 960;
+      const HEIGHT = 600;
+      const HUD_HEIGHT = 64;
+      const MAX_SLOTS = 2;
+      const MAX_PARTICLES = 240;
+      const MAX_POPUPS = 24;
+      const PLAYER_RADIUS = 12;
+      const START_BUTTON = { x: 360, y: 380, w: 240, h: 56 };
+      const END_BUTTON = { x: 370, y: 350, w: 220, h: 48 };
+      const MENU_BUTTON = { x: 370, y: 410, w: 220, h: 42 };
+      const SOUND_BUTTON = { x: 704, y: 14, w: 124, h: 36 };
+      const ARTIFACTS = {
+        sun: { id: "sun", name: "Sun Coin", color: "#e5aa4a", shape: "coin" },
+        basalt: { id: "basalt", name: "Basalt Seal", color: "#8d9ba4", shape: "diamond" },
+        moon: { id: "moon", name: "Moon Key", color: "#92c8ce", shape: "key" },
+        star: { id: "star", name: "Star Relic", color: "#e5cf7a", shape: "star" }
+      };
+
+      let gameState;
+      let lastTime = 0;
+      let audioContext = null;
+      let deviceScale = 1;
+      const keys = new Set();
+      const walls = [];
+      const regionNames = {
+        start: "START HALL",
+        east: "EAST WING",
+        north: "NORTH VAULT",
+        sanctum: "SANCTUM"
+      };
+
+      function makeState() {
+        return {
+          level: 1,
+          screen: "title",
+          timeRemaining: null,
+          transitionRemaining: 0,
+          shakeAmount: 0,
+          tradesCompleted: 0,
+          soundEnabled: true,
+          player: { x: 150, y: 145, speed: 205, radius: PLAYER_RADIUS, inventory: [], maxSlots: MAX_SLOTS },
+          artifacts: [
+            { ...ARTIFACTS.sun, x: 150, y: 235, collected: false },
+            { ...ARTIFACTS.basalt, x: 485, y: 420, collected: false },
+            { ...ARTIFACTS.moon, x: 495, y: 150, collected: false }
+          ],
+          tradeGates: [
+            { id: "east-gate", x: 285, y: 455, requires: "sun", rewardItem: null, opensRegionId: "east", unlocked: false, color: "#dfad5c" },
+            { id: "sanctum-gate", x: 484, y: 282, requires: "basalt", rewardItem: null, opensRegionId: "north", unlocked: false, color: "#9fc9cb" }
+          ],
+          shiftingBlocks: [],
+          popups: [],
+          particles: [],
+          exit: { x: 150, y: 505, radius: 25 },
+          currentRegion: "start"
+        };
+      }
+
+      function configureLevelTwo() {
+        gameState.level = 2;
+        gameState.timeRemaining = 75;
+        gameState.transitionRemaining = 0;
+        gameState.shakeAmount = 0;
+        gameState.player.x = 150;
+        gameState.player.y = 145;
+        gameState.player.inventory = [];
+        gameState.currentRegion = "start";
+        gameState.artifacts = [
+          { ...ARTIFACTS.sun, x: 150, y: 235, collected: false },
+          { ...ARTIFACTS.basalt, x: 485, y: 420, collected: false },
+          { ...ARTIFACTS.moon, x: 495, y: 150, collected: false },
+          { ...ARTIFACTS.star, x: 770, y: 370, collected: false }
+        ];
+        gameState.tradeGates = [
+          { id: "east-gate", x: 285, y: 455, requires: "sun", rewardItem: null, opensRegionId: "east", unlocked: false, color: "#dfad5c" },
+          { id: "north-gate", x: 484, y: 282, requires: "basalt", rewardItem: null, opensRegionId: "north", unlocked: false, color: "#9fc9cb" },
+          { id: "sanctum-gate", x: 610, y: 188, requires: "moon", rewardItem: null, opensRegionId: "sanctum", unlocked: false, color: "#d9c477" }
+        ];
+        gameState.shiftingBlocks = [
+          {
+            id: "vault-barrier", kind: "barrier", x: 470, y: 203, w: 76, h: 16,
+            axis: "x", startX: 365, endX: 557, period: 5.2, phase: .12, dustClock: 0
+          },
+          {
+            id: "sanctum-bridge", kind: "bridge", x: 735, y: 364, w: 100, h: 24,
+            axis: "y", startY: 315, endY: 430, period: 6.4, phase: .64, dustClock: 0
+          }
+        ];
+      }
+
+      function resetGame(level = 1, screen = "playing", completedTrades = 0) {
+        const soundEnabled = gameState ? gameState.soundEnabled : true;
+        gameState = makeState();
+        gameState.soundEnabled = soundEnabled;
+        gameState.tradesCompleted = completedTrades;
+        gameState.screen = screen;
+        if (level === 2) configureLevelTwo();
+        keys.clear();
+        buildWalls();
+      }
+
+      function beginGame() {
+        resetGame(1, "playing");
+        prepareAudio();
+      }
+
+      function startLevelTwo() {
+        const completedTrades = gameState.tradesCompleted;
+        resetGame(2, "playing", completedTrades);
+        addPopup("LEVEL 2 — SHIFTING ROUTES", 480, 115, "#f4dc8c");
+      }
+
+      function retryLevel() {
+        resetGame(gameState.level, "playing");
+      }
+
+      function resizeCanvas() {
+        deviceScale = Math.max(1, window.devicePixelRatio || 1);
+        canvas.width = Math.round(WIDTH * deviceScale);
+        canvas.height = Math.round(HEIGHT * deviceScale);
+        ctx.setTransform(deviceScale, 0, 0, deviceScale, 0, 0);
+      }
+
+      function hitRect(x, y, rect) {
+        return x >= rect.x && x <= rect.x + rect.w &&
+          y >= rect.y && y <= rect.y + rect.h;
+      }
+
+      function pointerPosition(event) {
+        const bounds = canvas.getBoundingClientRect();
+        return {
+          x: (event.clientX - bounds.left) * WIDTH / bounds.width,
+          y: (event.clientY - bounds.top) * HEIGHT / bounds.height
+        };
+      }
+
+      function playSound(kind) {
+        if (!gameState.soundEnabled) return;
+        const AudioContextType = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextType) return;
+        if (!audioContext) audioContext = new AudioContextType();
+        if (audioContext.state === "suspended") audioContext.resume();
+
+        const notes = {
+          pickup: [{ frequency: 660, delay: 0 }, { frequency: 990, delay: .07 }],
+          trade: [{ frequency: 440, delay: 0 }, { frequency: 554, delay: .04 }, { frequency: 660, delay: .08 }],
+          locked: [{ frequency: 95, delay: 0 }],
+          rumble: [{ frequency: 58, delay: 0 }, { frequency: 42, delay: .06 }]
+        }[kind];
+        const now = audioContext.currentTime;
+        for (const note of notes) {
+          const oscillator = audioContext.createOscillator();
+          const volume = audioContext.createGain();
+          oscillator.type = kind === "locked" || kind === "rumble" ? "triangle" : "sine";
+          oscillator.frequency.setValueAtTime(note.frequency, now + note.delay);
+          volume.gain.setValueAtTime(.0001, now + note.delay);
+          volume.gain.exponentialRampToValueAtTime(kind === "rumble" ? .045 : .07, now + note.delay + .015);
+          volume.gain.exponentialRampToValueAtTime(.0001, now + note.delay + (kind === "rumble" ? .32 : .2));
+          oscillator.connect(volume);
+          volume.connect(audioContext.destination);
+          oscillator.start(now + note.delay);
+          oscillator.stop(now + note.delay + (kind === "rumble" ? .34 : .22));
+        }
+      }
+
+      function prepareAudio() {
+        if (!gameState.soundEnabled) return;
+        const AudioContextType = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextType) return;
+        if (!audioContext) audioContext = new AudioContextType();
+        if (audioContext.state === "suspended") audioContext.resume();
+      }
+
+      function triggerShake(amount) {
+        gameState.shakeAmount = Math.max(gameState.shakeAmount, amount);
+      }
+
+      function buildWalls() {
+        walls.length = 0;
+        const wall = (x, y, w, h) => walls.push({ x, y, w, h });
+        const leftDoor = gameState.tradeGates[0].unlocked;
+        const upperDoor = Boolean(gameState.tradeGates[2] && gameState.tradeGates[2].unlocked);
+        const middleDoor = gameState.tradeGates[1].unlocked;
+
+        wall(40, 82, 880, 12);
+        wall(40, 548, 880, 12);
+        wall(40, 82, 12, 478);
+        wall(908, 82, 12, 478);
+
+        if (leftDoor) {
+          wall(324, 94, 12, 420 - 94);
+          wall(324, 492, 12, 548 - 492);
+        } else {
+          wall(324, 94, 12, 454);
+        }
+
+        if (upperDoor) {
+          wall(634, 94, 12, 150 - 94);
+          wall(634, 220, 12, 548 - 220);
+        } else {
+          wall(634, 94, 12, 454);
+        }
+
+        if (middleDoor) {
+          wall(336, 309, 112, 12);
+          wall(520, 309, 114, 12);
+        } else {
+          wall(336, 309, 298, 12);
+        }
+      }
+
+      function addRingParticle(x, y, color) {
+        addParticle({ x, y, color, radius: 5, life: .72, maxLife: .72, shape: "ring" });
+      }
+
+      function addPopup(text, x, y, color = "#f4d18b") {
+        if (gameState.popups.length >= MAX_POPUPS) gameState.popups.shift();
+        gameState.popups.push({ text, x, y, color, life: 1.65, maxLife: 1.65 });
+      }
+
+      function addParticle(particle) {
+        if (gameState.particles.length >= MAX_PARTICLES) gameState.particles.shift();
+        gameState.particles.push(particle);
+      }
+
+      function addParticles(x, y, color, count = 12) {
+        for (let i = 0; i < count; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const speed = 25 + Math.random() * 95;
+          addParticle({
+            x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
+            color, life: .35 + Math.random() * .5
+          });
+        }
+      }
+
+      function distance(a, b) {
+        return Math.hypot(a.x - b.x, a.y - b.y);
+      }
+
+      function regionAt(x, y) {
+        if (x < 330) return "start";
+        if (x > 640) return "sanctum";
+        if (y < 315) return "north";
+        return "east";
+      }
+
+      function regionLabel(id) {
+        if (gameState.level === 1 && id === "north") return "SANCTUM";
+        if (gameState.level === 1 && id === "sanctum") return "SEALED WING";
+        return regionNames[id];
+      }
+
+      function resolveCollisions() {
+        const player = gameState.player;
+        for (let pass = 0; pass < 3; pass++) {
+          for (const rect of walls) {
+            separatePlayerFromRect(rect);
+          }
+          for (const block of gameState.shiftingBlocks) {
+            if (block.kind === "barrier") separatePlayerFromRect(block, block);
+          }
+        }
+      }
+
+      function separatePlayerFromRect(rect, ignoredBlock = null) {
+        const player = gameState.player;
+        const nearestX = Math.max(rect.x, Math.min(player.x, rect.x + rect.w));
+        const nearestY = Math.max(rect.y, Math.min(player.y, rect.y + rect.h));
+        const dx = player.x - nearestX;
+        const dy = player.y - nearestY;
+        const distSq = dx * dx + dy * dy;
+        if (distSq >= player.radius * player.radius) return;
+
+        if (distSq > 0) {
+          const overlap = player.radius - Math.sqrt(distSq);
+          player.x += dx / Math.sqrt(distSq) * overlap;
+          player.y += dy / Math.sqrt(distSq) * overlap;
+          return;
+        }
+
+        const choices = [
+          { amount: player.x - rect.x, x: rect.x - player.radius, y: player.y },
+          { amount: rect.x + rect.w - player.x, x: rect.x + rect.w + player.radius, y: player.y },
+          { amount: player.y - rect.y, x: player.x, y: rect.y - player.radius },
+          { amount: rect.y + rect.h - player.y, x: player.x, y: rect.y + rect.h + player.radius }
+        ].sort((a, b) => a.amount - b.amount);
+        const clear = choices.find(candidate => {
+          const withinBounds = candidate.x >= 52 && candidate.x <= 908 &&
+            candidate.y >= 94 && candidate.y <= 548;
+          if (!withinBounds) return false;
+          const touchesWall = walls.some(wall => {
+            const wx = Math.max(wall.x, Math.min(candidate.x, wall.x + wall.w));
+            const wy = Math.max(wall.y, Math.min(candidate.y, wall.y + wall.h));
+            return (candidate.x - wx) ** 2 + (candidate.y - wy) ** 2 < player.radius ** 2;
+          });
+          if (touchesWall) return false;
+          return gameState.shiftingBlocks.every(block => {
+            if (block === ignoredBlock || block.kind !== "barrier") return true;
+            const bx = Math.max(block.x, Math.min(candidate.x, block.x + block.w));
+            const by = Math.max(block.y, Math.min(candidate.y, block.y + block.h));
+            return (candidate.x - bx) ** 2 + (candidate.y - by) ** 2 >= player.radius ** 2;
+          });
+        });
+        if (clear) {
+          player.x = clear.x;
+          player.y = clear.y;
+        }
+      }
+
+      function updateShiftingBlocks(dt) {
+        for (const block of gameState.shiftingBlocks) {
+          const oldX = block.x;
+          const oldY = block.y;
+          const oldPhase = block.phase;
+          block.phase = (oldPhase + dt / block.period) % 1;
+          const reversed = Math.floor(oldPhase * 2) !== Math.floor(block.phase * 2) ||
+            block.phase < oldPhase;
+          const travel = (1 - Math.cos(block.phase * Math.PI * 2)) / 2;
+          if (block.axis === "x") block.x = block.startX + (block.endX - block.startX) * travel;
+          else block.y = block.startY + (block.endY - block.startY) * travel;
+          block.deltaX = block.x - oldX;
+          block.deltaY = block.y - oldY;
+
+          if (reversed) {
+            playSound("rumble");
+            triggerShake(.85);
+          }
+
+          if (block.kind === "bridge" &&
+            gameState.player.x >= oldX && gameState.player.x <= oldX + block.w &&
+            gameState.player.y >= oldY && gameState.player.y <= oldY + block.h) {
+            gameState.player.x += block.deltaX;
+            gameState.player.y += block.deltaY;
+          }
+
+          if (Math.abs(block.deltaX) + Math.abs(block.deltaY) > .3) {
+            block.dustClock = (block.dustClock || 0) + dt;
+            if (block.dustClock >= .18) {
+              block.dustClock = 0;
+              addParticles(block.x + block.w / 2, block.y + block.h, "#b8aa8a", 3);
+            }
+          }
+        }
+        resolveCollisions();
+      }
+
+      function movePlayer(dt) {
+        const player = gameState.player;
+        let dx = 0;
+        let dy = 0;
+        if (keys.has("arrowleft") || keys.has("a")) dx--;
+        if (keys.has("arrowright") || keys.has("d")) dx++;
+        if (keys.has("arrowup") || keys.has("w")) dy--;
+        if (keys.has("arrowdown") || keys.has("s")) dy++;
+        if (dx && dy) {
+          dx *= Math.SQRT1_2;
+          dy *= Math.SQRT1_2;
+        }
+        player.x += dx * player.speed * dt;
+        resolveCollisions();
+        player.y += dy * player.speed * dt;
+        resolveCollisions();
+        gameState.currentRegion = regionAt(player.x, player.y);
+      }
+
+      function nearestGate() {
+        return gameState.tradeGates.find(gate => !gate.unlocked && distance(gameState.player, gate) < 54);
+      }
+
+      function collectArtifact(artifact) {
+        const player = gameState.player;
+        if (player.inventory.length >= player.maxSlots) {
+          addPopup("INVENTORY FULL — DROP ONE (Q)", player.x, player.y - 28, "#f08c76");
+          return false;
+        }
+        artifact.collected = true;
+        player.inventory.push({ id: artifact.id, name: artifact.name, color: artifact.color, shape: artifact.shape });
+        addPopup(`+${artifact.name.toUpperCase()}`, artifact.x, artifact.y - 22);
+        addParticles(artifact.x, artifact.y, artifact.color);
+        playSound("pickup");
+        return true;
+      }
+
+      function interact(target = null) {
+        if (gameState.screen === "title") {
+          beginGame();
+          return;
+        }
+        if (gameState.screen === "won" || gameState.screen === "gameover") {
+          retryLevel();
+          return;
+        }
+        if (gameState.screen !== "playing") return;
+
+        const player = gameState.player;
+        const gate = target && target.gate ? target.gate : nearestGate();
+        if (gate) {
+          const requiredIndex = player.inventory.findIndex(item => item.id === gate.requires);
+          if (requiredIndex === -1) {
+            const required = ARTIFACTS[gate.requires].name.toUpperCase();
+            addPopup(`NEEDS ${required}`, gate.x, gate.y - 36, "#f08c76");
+            playSound("locked");
+            return;
+          }
+          if (gate.rewardItem && player.inventory.length >= player.maxSlots) {
+            addPopup("INVENTORY FULL", gate.x, gate.y - 36, "#f08c76");
+            playSound("locked");
+            return;
+          }
+
+          player.inventory.splice(requiredIndex, 1);
+          if (gate.rewardItem) player.inventory.push({ ...ARTIFACTS[gate.rewardItem] });
+          gate.unlocked = true;
+          gameState.tradesCompleted++;
+          const tradedName = ARTIFACTS[gate.requires].name.toUpperCase();
+          addPopup("TRADED!", gate.x, gate.y - 52, gate.color);
+          addPopup(`${tradedName} TRADED`, gate.x, gate.y - 25);
+          addPopup("REGION UNLOCKED", gate.x, gate.y + 2, "#c8dfa7");
+          addParticles(gate.x, gate.y, "#e5bf62", 16);
+          addRingParticle(gate.x, gate.y, "#55cfe3");
+          playSound("trade");
+          triggerShake(3.2);
+          buildWalls();
+
+          if (gameState.level === 1 && gate.id === "sanctum-gate") {
+            gameState.screen = "level1clear";
+            gameState.transitionRemaining = 2.4;
+            addPopup("LEVEL 1 CLEAR", 480, 115, "#f4dc8c");
+          } else if (gameState.level === 2 && gate.opensRegionId === "sanctum") {
+            addPopup("SANCTUM OPEN — FIND THE STAR", 480, 115, "#f4dc8c");
+          }
+          return;
+        }
+
+        const artifact = target && target.artifact
+          ? target.artifact
+          : gameState.artifacts.find(item => !item.collected && distance(player, item) < 28);
+        if (artifact) {
+          collectArtifact(artifact);
+          return;
+        }
+
+        if (gameState.level === 1 && distance(player, gameState.exit) < 43) {
+          gameState.screen = "level1clear";
+          gameState.transitionRemaining = 2.4;
+          addPopup("LEVEL 1 CLEAR", 480, 115, "#f4dc8c");
+          return;
+        }
+
+        if (gameState.level === 2 && distance(player, gameState.exit) < 43) {
+          const hasStar = player.inventory.some(item => item.id === "star");
+          if (hasStar) {
+            player.inventory = player.inventory.filter(item => item.id !== "star");
+            gameState.screen = "won";
+            addParticles(gameState.exit.x, gameState.exit.y, "#f3d982", 36);
+          } else {
+            addPopup("BRING THE STAR RELIC HERE", gameState.exit.x, gameState.exit.y - 34, "#f08c76");
+          }
+        }
+      }
+
+      function dropOldest() {
+        if (gameState.screen !== "playing") return;
+        const item = gameState.player.inventory.shift();
+        if (!item) {
+          addPopup("YOUR INVENTORY IS EMPTY", gameState.player.x, gameState.player.y - 28, "#f08c76");
+          return;
+        }
+        const player = gameState.player;
+        const dropSpots = [
+          { x: player.x + 32, y: player.y },
+          { x: player.x - 32, y: player.y },
+          { x: player.x, y: player.y + 32 },
+          { x: player.x, y: player.y - 32 }
+        ];
+        const spot = dropSpots.find(candidate =>
+          candidate.x > 52 && candidate.x < 908 &&
+          candidate.y > 94 && candidate.y < 548 &&
+          walls.every(rect => {
+            const nearestX = Math.max(rect.x, Math.min(candidate.x, rect.x + rect.w));
+            const nearestY = Math.max(rect.y, Math.min(candidate.y, rect.y + rect.h));
+            return Math.hypot(candidate.x - nearestX, candidate.y - nearestY) >= 10;
+          })
+        );
+        if (!spot) {
+          player.inventory.unshift(item);
+          addPopup("NO CLEAR SPACE TO DROP", player.x, player.y - 27, "#f08c76");
+          return;
+        }
+        gameState.artifacts.push({
+          ...item,
+          x: spot.x,
+          y: spot.y,
+          collected: false
+        });
+        addPopup(`${item.name.toUpperCase()} DROPPED`, player.x, player.y - 27);
+        addParticles(player.x, player.y, item.color, 7);
+      }
+
+      function update(dt) {
+        gameState.shakeAmount = Math.max(0, gameState.shakeAmount - dt * 7);
+        if (gameState.screen === "level1clear") {
+          gameState.transitionRemaining -= dt;
+          if (gameState.transitionRemaining <= 0) startLevelTwo();
+        }
+
+        if (gameState.screen === "playing") {
+          if (gameState.level === 2) updateShiftingBlocks(dt);
+          movePlayer(dt);
+          const nearbyArtifact = gameState.artifacts.find(item =>
+            !item.collected && distance(gameState.player, item) < 21
+          );
+          if (nearbyArtifact) {
+            if (gameState.player.inventory.length < gameState.player.maxSlots) {
+              collectArtifact(nearbyArtifact);
+            } else if (!nearbyArtifact.fullNoticeCooldown || nearbyArtifact.fullNoticeCooldown <= 0) {
+              addPopup("INVENTORY FULL — DROP ONE (Q)", gameState.player.x, gameState.player.y - 28, "#f08c76");
+              nearbyArtifact.fullNoticeCooldown = 1.2;
+            }
+          }
+          if (gameState.level === 2 && gameState.timeRemaining !== null) {
+            gameState.timeRemaining = Math.max(0, gameState.timeRemaining - dt);
+            if (gameState.timeRemaining === 0) {
+              gameState.screen = "gameover";
+              addPopup("TIME EXPIRED", WIDTH / 2, HEIGHT / 2, "#f08c76");
+            }
+          } else if (distance(gameState.player, gameState.exit) < 30) {
+            gameState.screen = "level1clear";
+            gameState.transitionRemaining = 2.4;
+            addPopup("LEVEL 1 CLEAR", 480, 115, "#f4dc8c");
+          }
+        }
+
+        for (const artifact of gameState.artifacts) {
+          if (artifact.fullNoticeCooldown > 0) artifact.fullNoticeCooldown -= dt;
+        }
+
+        for (const popup of gameState.popups) {
+          popup.life -= dt;
+          popup.y -= 12 * dt;
+        }
+        gameState.popups = gameState.popups.filter(popup => popup.life > 0);
+
+        for (const particle of gameState.particles) {
+          if (particle.shape === "ring") {
+            particle.radius += 58 * dt;
+          } else {
+            particle.x += particle.vx * dt;
+            particle.y += particle.vy * dt;
+            particle.vx *= Math.pow(.08, dt);
+            particle.vy *= Math.pow(.08, dt);
+          }
+          particle.life -= dt;
+        }
+        gameState.particles = gameState.particles.filter(particle => particle.life > 0);
+      }
+
+      function roundedRect(x, y, w, h, radius, fill, stroke) {
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, radius);
+        if (fill) {
+          ctx.fillStyle = fill;
+          ctx.fill();
+        }
+        if (stroke) {
+          ctx.strokeStyle = stroke;
+          ctx.stroke();
+        }
+      }
+
+      function drawFloor() {
+        ctx.fillStyle = "#252723";
+        ctx.fillRect(0, HUD_HEIGHT, WIDTH, HEIGHT - HUD_HEIGHT);
+        ctx.fillStyle = "#191b1a";
+        ctx.fillRect(40, 94, 880, 454);
+
+        const regions = [
+          { id: "start", x: 52, y: 94, w: 272, h: 454, fill: "#3d382f", accent: "#87714b" },
+          { id: "sanctum", x: 646, y: 94, w: 262, h: 454, fill: "#41372f", accent: "#ad8454" },
+          { id: "north", x: 336, y: 94, w: 298, h: 215, fill: "#353b43", accent: "#748699" },
+          { id: "east", x: 336, y: 321, w: 298, h: 227, fill: "#343b39", accent: "#637f77" }
+        ];
+        for (const region of regions) {
+          ctx.fillStyle = region.fill;
+          ctx.fillRect(region.x, region.y, region.w, region.h);
+          drawRegionTiles(region);
+          ctx.save();
+          ctx.globalAlpha = .12;
+          ctx.strokeStyle = region.accent;
+          ctx.lineWidth = 1;
+          for (let x = region.x + 16; x < region.x + region.w; x += 38) {
+            ctx.beginPath();
+            ctx.moveTo(x, region.y + 5);
+            ctx.lineTo(x, region.y + region.h - 5);
+            ctx.stroke();
+          }
+          for (let y = region.y + 16; y < region.y + region.h; y += 38) {
+            ctx.beginPath();
+            ctx.moveTo(region.x + 5, y);
+            ctx.lineTo(region.x + region.w - 5, y);
+            ctx.stroke();
+          }
+          ctx.restore();
+          ctx.strokeStyle = `${region.accent}88`;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(region.x + 8, region.y + 8, region.w - 16, region.h - 16);
+          ctx.fillStyle = `${region.accent}bb`;
+          ctx.font = "600 11px Segoe UI, sans-serif";
+          ctx.textAlign = "left";
+          ctx.fillText(regionLabel(region.id), region.x + 18, region.y + 27);
+        }
+
+        ctx.save();
+        ctx.setLineDash([6, 8]);
+        ctx.strokeStyle = "#dbc18455";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(186, 320, 68, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+        drawWalls();
+      }
+
+      function drawRegionTiles(region) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(region.x, region.y, region.w, region.h);
+        ctx.clip();
+        const tileSize = 38;
+        const columns = Math.ceil(region.w / tileSize);
+        const rows = Math.ceil(region.h / tileSize);
+        if (region.id === "east") {
+          ctx.strokeStyle = "#18241c66";
+          ctx.lineWidth = 1;
+          for (let row = 0; row < rows; row++) {
+            for (let column = 0; column < columns; column++) {
+              const x = region.x + column * tileSize;
+              const y = region.y + row * tileSize;
+              if ((row * 7 + column * 3) % 4 === 0) {
+                ctx.fillStyle = "#79926518";
+                ctx.beginPath();
+                ctx.ellipse(x + 12, y + 26, 5, 2, -.3, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.ellipse(x + 17, y + 24, 4, 2, .4, 0, Math.PI * 2);
+                ctx.fill();
+              }
+              ctx.strokeRect(x, y, tileSize, tileSize);
+            }
+          }
+        } else if (region.id === "north") {
+          ctx.strokeStyle = "#11192677";
+          ctx.lineWidth = 1;
+          for (let row = 0; row < rows; row++) {
+            const offset = row % 2 ? tileSize / 2 : 0;
+            for (let column = -1; column < columns; column++) {
+              const x = region.x + column * tileSize + offset;
+              const y = region.y + row * tileSize;
+              ctx.strokeRect(x, y, tileSize, tileSize);
+              ctx.beginPath();
+              ctx.moveTo(x + 6, y + tileSize - 6);
+              ctx.lineTo(x + tileSize - 6, y + 6);
+              ctx.stroke();
+            }
+          }
+        } else if (region.id === "sanctum") {
+          ctx.strokeStyle = "#d5b66b27";
+          ctx.lineWidth = 1;
+          for (let row = 0; row < rows; row++) {
+            for (let column = 0; column < columns; column++) {
+              const x = region.x + column * tileSize;
+              const y = region.y + row * tileSize;
+              ctx.strokeRect(x + 2, y + 2, tileSize - 4, tileSize - 4);
+              if ((row + column) % 2 === 0) {
+                ctx.fillStyle = "#d9bd7140";
+                ctx.beginPath();
+                ctx.moveTo(x + tileSize / 2, y + tileSize / 2 - 3);
+                ctx.lineTo(x + tileSize / 2 + 3, y + tileSize / 2);
+                ctx.lineTo(x + tileSize / 2, y + tileSize / 2 + 3);
+                ctx.lineTo(x + tileSize / 2 - 3, y + tileSize / 2);
+                ctx.closePath();
+                ctx.fill();
+              }
+            }
+          }
+        } else {
+          ctx.strokeStyle = "#352d2366";
+          ctx.lineWidth = 1;
+          for (let row = 0; row < rows; row++) {
+            const offset = row % 2 ? tileSize / 2 : 0;
+            for (let column = -1; column < columns; column++) {
+              const x = region.x + column * tileSize + offset;
+              const y = region.y + row * tileSize;
+              ctx.strokeRect(x, y, tileSize, tileSize);
+              ctx.beginPath();
+              ctx.moveTo(x + 5, y + 8);
+              ctx.lineTo(x + tileSize - 8, y + 8);
+              ctx.stroke();
+            }
+          }
+        }
+        ctx.restore();
+      }
+
+      function drawWalls() {
+        for (const wall of walls) {
+          ctx.fillStyle = "#746951";
+          ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
+          ctx.fillStyle = "#a18e6b";
+          if (wall.w > wall.h) ctx.fillRect(wall.x, wall.y, wall.w, 3);
+          else ctx.fillRect(wall.x, wall.y, 3, wall.h);
+          ctx.fillStyle = "#423d33";
+          if (wall.w > wall.h) ctx.fillRect(wall.x, wall.y + wall.h - 3, wall.w, 3);
+          else ctx.fillRect(wall.x + wall.w - 3, wall.y, 3, wall.h);
+        }
+
+        for (const [x, y] of [[324, 420], [634, 150], [448, 309]]) {
+          const unlocked = x === 324
+            ? gameState.tradeGates[0].unlocked
+            : x === 634
+              ? Boolean(gameState.tradeGates[2] && gameState.tradeGates[2].unlocked)
+              : gameState.tradeGates[1].unlocked;
+          if (!unlocked) continue;
+          ctx.fillStyle = "#d7c08a44";
+          if (x === 448) ctx.fillRect(x, y, 72, 12);
+          else ctx.fillRect(x, y, 12, 72);
+        }
+      }
+
+      function drawGateGuides(time) {
+        for (const gate of gameState.tradeGates) {
+          let target;
+          if (gate.id === "east-gate") target = { x: 330, y: 455 };
+          else if (gate.id === "north-gate" || (gate.id === "sanctum-gate" && gate.x < 500)) target = { x: 484, y: 315 };
+          else target = { x: 640, y: 188 };
+
+          ctx.save();
+          ctx.globalAlpha = gate.unlocked ? .3 : .68;
+          ctx.strokeStyle = gate.color;
+          ctx.shadowColor = gate.color;
+          ctx.shadowBlur = gate.unlocked ? 5 : 10;
+          ctx.lineWidth = 2;
+          ctx.setLineDash([5, 7]);
+          ctx.beginPath();
+          ctx.moveTo(gate.x, gate.y);
+          ctx.lineTo(target.x, target.y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          const progress = (Math.sin(time / 300 + gate.x) + 1) / 2;
+          const runeX = gate.x + (target.x - gate.x) * progress;
+          const runeY = gate.y + (target.y - gate.y) * progress;
+          ctx.fillStyle = "#fff0bc";
+          ctx.beginPath();
+          ctx.arc(runeX, runeY, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      function blockTimeToReverse(block) {
+        const cycle = block.phase % 1;
+        const toTurn = cycle <= .5 ? .5 - cycle : 1 - cycle;
+        return toTurn * block.period;
+      }
+
+      function drawShiftingBlocks(time) {
+        for (const block of gameState.shiftingBlocks) {
+          ctx.save();
+          ctx.strokeStyle = block.kind === "bridge" ? "#73c7c080" : "#b9a78366";
+          ctx.lineWidth = 2;
+          ctx.setLineDash([5, 6]);
+          ctx.beginPath();
+          if (block.axis === "x") {
+            const left = Math.min(block.startX, block.endX);
+            const right = Math.max(block.startX, block.endX) + block.w;
+            ctx.moveTo(left, block.y + block.h / 2);
+            ctx.lineTo(right, block.y + block.h / 2);
+            ctx.moveTo(left, block.y - 7);
+            ctx.lineTo(left, block.y + block.h + 7);
+            ctx.moveTo(right, block.y - 7);
+            ctx.lineTo(right, block.y + block.h + 7);
+          } else {
+            const top = Math.min(block.startY, block.endY);
+            const bottom = Math.max(block.startY, block.endY) + block.h;
+            ctx.moveTo(block.x + block.w / 2, top);
+            ctx.lineTo(block.x + block.w / 2, bottom);
+            ctx.moveTo(block.x - 7, top);
+            ctx.lineTo(block.x + block.w + 7, top);
+            ctx.moveTo(block.x - 7, bottom);
+            ctx.lineTo(block.x + block.w + 7, bottom);
+          }
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          if (block.kind === "bridge") {
+            ctx.fillStyle = "#25766e";
+            ctx.strokeStyle = "#80d9c2";
+            ctx.shadowColor = "#64d7bb";
+            ctx.shadowBlur = 12;
+          } else {
+            ctx.fillStyle = "#62594a";
+            ctx.strokeStyle = "#c2a879";
+            ctx.shadowColor = "#d1a96c";
+            ctx.shadowBlur = 8;
+          }
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.roundRect(block.x, block.y, block.w, block.h, 5);
+          ctx.fill();
+          ctx.stroke();
+          ctx.shadowBlur = 0;
+          ctx.strokeStyle = "#f4e3bb66";
+          ctx.beginPath();
+          if (block.axis === "x") {
+            for (let x = block.x + 14; x < block.x + block.w; x += 16) {
+              ctx.moveTo(x, block.y + 3);
+              ctx.lineTo(x, block.y + block.h - 3);
+            }
+          } else {
+            for (let y = block.y + 8; y < block.y + block.h; y += 8) {
+              ctx.moveTo(block.x + 5, y);
+              ctx.lineTo(block.x + block.w - 5, y);
+            }
+          }
+          ctx.stroke();
+
+          if (blockTimeToReverse(block) <= .8) {
+            const pulse = .45 + (Math.sin(time / 70) + 1) * .25;
+            ctx.globalAlpha = pulse;
+            ctx.fillStyle = "#ffb36b";
+            ctx.beginPath();
+            ctx.arc(block.x + block.w / 2, block.y - 9, 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+      }
+
+      function drawArtifactIcon(item, x, y, size) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.fillStyle = item.color;
+        ctx.strokeStyle = "#fff1c8";
+        ctx.lineWidth = 1.4;
+        ctx.shadowColor = item.color;
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        if (item.shape === "coin") {
+          ctx.arc(0, 0, size, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.shadowBlur = 0;
+          ctx.strokeStyle = "#805a27";
+          ctx.beginPath();
+          ctx.arc(0, 0, size * .6, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (item.shape === "diamond") {
+          ctx.moveTo(0, -size);
+          ctx.lineTo(size * .78, 0);
+          ctx.lineTo(0, size);
+          ctx.lineTo(-size * .78, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (item.shape === "key") {
+          ctx.arc(-size * .35, -size * .25, size * .48, 0, Math.PI * 2);
+          ctx.moveTo(0, 0);
+          ctx.lineTo(size * .9, size * .9);
+          ctx.lineTo(size * .55, size * 1.15);
+          ctx.moveTo(size * .45, size * .45);
+          ctx.lineTo(size * .18, size * .73);
+          ctx.stroke();
+        } else {
+          for (let i = 0; i < 10; i++) {
+            const angle = -Math.PI / 2 + i * Math.PI / 5;
+            const radius = i % 2 === 0 ? size : size * .45;
+            const px = Math.cos(angle) * radius;
+            const py = Math.sin(angle) * radius;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function drawArtifacts(time) {
+        for (const artifact of gameState.artifacts) {
+          if (artifact.collected) continue;
+          const bob = Math.sin(time / 330 + artifact.x) * 3;
+          const glow = ctx.createRadialGradient(artifact.x, artifact.y + bob, 2, artifact.x, artifact.y + bob, 27);
+          glow.addColorStop(0, `${artifact.color}55`);
+          glow.addColorStop(1, `${artifact.color}00`);
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(artifact.x, artifact.y + bob, 27, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#0008";
+          ctx.beginPath();
+          ctx.ellipse(artifact.x, artifact.y + 8, 15, 6, 0, 0, Math.PI * 2);
+          ctx.fill();
+          drawArtifactIcon(artifact, artifact.x, artifact.y + bob, 10);
+          if (distance(gameState.player, artifact) < 40) {
+            ctx.fillStyle = "#f6e8c8";
+            ctx.font = "12px Segoe UI, sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText(artifact.name, artifact.x, artifact.y - 21);
+          }
+        }
+      }
+
+      function drawGate(gate) {
+        const item = ARTIFACTS[gate.requires];
+        ctx.save();
+        ctx.translate(gate.x, gate.y);
+        ctx.fillStyle = "#151613";
+        ctx.beginPath();
+        ctx.ellipse(0, 13, 27, 11, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = gate.unlocked ? "#6d715f" : "#776447";
+        ctx.strokeStyle = gate.unlocked ? "#a8b28a" : gate.color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(0, 5, 25, 12, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#292820";
+        ctx.fillRect(-18, -6, 36, 10);
+        drawArtifactIcon(item, 0, -9, 8);
+
+        ctx.fillStyle = gate.unlocked ? "#b9d3a0" : "#f0d79e";
+        ctx.font = "bold 11px Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(gate.unlocked ? "OPEN" : "LOCKED", 0, 33);
+        ctx.restore();
+
+        if (!gate.unlocked && distance(gameState.player, gate) < 72) {
+          const required = ARTIFACTS[gate.requires];
+          roundedRect(gate.x - 100, gate.y - 66, 200, 30, 7, "#141616eF", "#8b7958");
+          drawArtifactIcon(required, gate.x - 82, gate.y - 51, 7);
+          ctx.fillStyle = "#f0e2c5";
+          ctx.font = "11px Segoe UI, sans-serif";
+          ctx.textAlign = "left";
+          ctx.fillText(`${required.name}  →  ${regionLabel(gate.opensRegionId)}`, gate.x - 68, gate.y - 47);
+        }
+      }
+
+      function drawExit() {
+        const exit = gameState.exit;
+        ctx.save();
+        ctx.translate(exit.x, exit.y);
+        ctx.strokeStyle = gameState.level === 2 ? "#e1c978" : "#8a7a5a66";
+        ctx.fillStyle = gameState.level === 2 ? "#baa45e55" : "#1114";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, exit.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, 15, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = gameState.level === 2 ? "#e9d184" : "#8b8064";
+        ctx.font = "10px Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(gameState.level === 2 ? "EXTRACT" : "EXIT", 0, 46);
+        ctx.restore();
+        if (gameState.level === 2 && distance(gameState.player, exit) < 60) {
+          ctx.fillStyle = "#f5e6bf";
+          ctx.font = "12px Segoe UI, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("E  RETURN THE STAR RELIC", exit.x, exit.y - 36);
+        }
+      }
+
+      function drawPlayer(time) {
+        const player = gameState.player;
+        const bob = Math.sin(time / 100) * 1.2;
+        ctx.fillStyle = "#0008";
+        ctx.beginPath();
+        ctx.ellipse(player.x, player.y + 10, 13, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#d9bc82";
+        ctx.strokeStyle = "#fff0c8";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(player.x, player.y + bob, player.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#39404a";
+        ctx.beginPath();
+        ctx.arc(player.x, player.y + 1 + bob, 6, Math.PI, Math.PI * 2);
+        ctx.fill();
+        player.inventory.forEach((item, index) => {
+          const angle = time / 620 + index * Math.PI;
+          const orbitX = player.x + Math.cos(angle) * 22;
+          const orbitY = player.y + Math.sin(angle) * 15 - 5;
+          ctx.globalAlpha = .86;
+          drawArtifactIcon(item, orbitX, orbitY, 5);
+        });
+        ctx.globalAlpha = 1;
+      }
+
+      function drawHud() {
+        ctx.fillStyle = "#17191b";
+        ctx.fillRect(0, 0, WIDTH, HUD_HEIGHT);
+        ctx.fillStyle = "#706044";
+        ctx.fillRect(0, HUD_HEIGHT - 2, WIDTH, 2);
+
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#d5bc83";
+        ctx.font = "700 11px Segoe UI, sans-serif";
+        ctx.fillText("LEVEL", 22, 21);
+        ctx.fillStyle = "#f7edd8";
+        ctx.font = "700 19px Segoe UI, sans-serif";
+        ctx.fillText(`${gameState.level} / 2`, 22, 45);
+
+        ctx.fillStyle = "#d5bc83";
+        ctx.font = "700 11px Segoe UI, sans-serif";
+        ctx.fillText("INVENTORY  (2 SLOTS)", 142, 20);
+        for (let i = 0; i < MAX_SLOTS; i++) {
+          const x = 145 + i * 48;
+          roundedRect(x, 27, 39, 29, 6, "#252728", "#625a49");
+          const item = gameState.player.inventory[i];
+          if (item) drawArtifactIcon(item, x + 19.5, 41.5, 8);
+        }
+
+        ctx.fillStyle = "#d5bc83";
+        ctx.font = "700 11px Segoe UI, sans-serif";
+        ctx.fillText("TRADES COMPLETED", 270, 21);
+        ctx.fillStyle = "#f7edd8";
+        ctx.font = "700 19px Segoe UI, sans-serif";
+        ctx.fillText(String(gameState.tradesCompleted), 270, 45);
+
+        if (gameState.level === 2 && gameState.timeRemaining !== null) {
+          const urgent = gameState.timeRemaining < 20;
+          roundedRect(445, 12, 142, 42, 8, urgent ? "#572d2a" : "#302d24", urgent ? "#e27b67" : "#a18b55");
+          ctx.fillStyle = urgent ? "#ffb5a4" : "#e8d18c";
+          ctx.font = "700 10px Segoe UI, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("TIME REMAINING", 516, 27);
+          ctx.font = "700 17px Segoe UI, sans-serif";
+          const seconds = Math.ceil(gameState.timeRemaining);
+          ctx.fillText(`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`, 516, 46);
+        }
+
+        roundedRect(SOUND_BUTTON.x, SOUND_BUTTON.y, SOUND_BUTTON.w, SOUND_BUTTON.h, 7,
+          "#282725", gameState.soundEnabled ? "#766447" : "#514d45");
+        ctx.fillStyle = gameState.soundEnabled ? "#e9dec8" : "#9e9c92";
+        ctx.textAlign = "center";
+        ctx.font = "600 11px Segoe UI, sans-serif";
+        ctx.fillText(gameState.soundEnabled ? "SOUND: ON" : "SOUND: OFF",
+          SOUND_BUTTON.x + SOUND_BUTTON.w / 2, SOUND_BUTTON.y + 23);
+
+        roundedRect(844, 15, 94, 34, 7, "#282725", "#766447");
+        ctx.fillStyle = "#e9dec8";
+        ctx.textAlign = "center";
+        ctx.font = "600 12px Segoe UI, sans-serif";
+        ctx.fillText("RESET  (R)", 891, 37);
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#9e9c92";
+        ctx.font = "11px Segoe UI, sans-serif";
+        ctx.fillText(regionLabel(gameState.currentRegion), 820, 54);
+      }
+
+      function drawPopups() {
+        for (const popup of gameState.popups) {
+          const alpha = Math.min(1, popup.life / .35);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.font = "700 12px Segoe UI, sans-serif";
+          ctx.textAlign = "center";
+          const width = ctx.measureText(popup.text).width + 22;
+          roundedRect(popup.x - width / 2, popup.y - 14, width, 27, 7, "#141615eF", "#776849");
+          ctx.fillStyle = popup.color;
+          ctx.fillText(popup.text, popup.x, popup.y + 4);
+          ctx.restore();
+        }
+      }
+
+      function drawParticles() {
+        for (const particle of gameState.particles) {
+          ctx.globalAlpha = Math.min(1, particle.life * 2);
+          ctx.fillStyle = particle.color;
+          if (particle.shape === "ring") {
+            ctx.strokeStyle = particle.color;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(particle.x, particle.y, particle.radius, 0, Math.PI * 2);
+            ctx.stroke();
+          } else {
+            ctx.fillRect(particle.x, particle.y, 3, 3);
+          }
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      function drawOverlay() {
+        if (gameState.screen === "playing") return;
+        if (gameState.screen === "title") {
+          ctx.fillStyle = "#0e1010c9";
+          ctx.fillRect(0, 0, WIDTH, HEIGHT);
+          ctx.textAlign = "center";
+          ctx.fillStyle = "#f0d58d";
+          ctx.font = "700 39px Georgia, serif";
+          ctx.fillText("G0644: ARTIFACT TRADE", WIDTH / 2, 190);
+          ctx.fillStyle = "#f3ead7";
+          ctx.font = "17px Segoe UI, sans-serif";
+          ctx.fillText("Trade relics to unlock the vault. Bring the Star Relic back to the exit.", WIDTH / 2, 235);
+          ctx.fillStyle = "#ddd0b5";
+          ctx.font = "15px Segoe UI, sans-serif";
+          ctx.fillText("WASD / Arrows  —  Move", WIDTH / 2, 282);
+          ctx.fillText("E / Space  —  Pick up or trade", WIDTH / 2, 310);
+          ctx.fillText("Q  —  Drop the oldest item", WIDTH / 2, 338);
+          roundedRect(START_BUTTON.x, START_BUTTON.y, START_BUTTON.w, START_BUTTON.h,
+            10, "#58482b", "#e7c876");
+          ctx.fillStyle = "#fff1cc";
+          ctx.font = "700 18px Segoe UI, sans-serif";
+          ctx.fillText("START GAME", WIDTH / 2, START_BUTTON.y + 35);
+          return;
+        }
+        ctx.fillStyle = "#0e1010c9";
+        ctx.fillRect(0, HUD_HEIGHT, WIDTH, HEIGHT - HUD_HEIGHT);
+        ctx.textAlign = "center";
+        if (gameState.screen === "level1clear") {
+          ctx.fillStyle = "#f0d58d";
+          ctx.font = "700 42px Georgia, serif";
+          ctx.fillText("LEVEL 1 CLEAR", WIDTH / 2, 270);
+          ctx.fillStyle = "#f3ead7";
+          ctx.font = "17px Segoe UI, sans-serif";
+          ctx.fillText("The Sanctum opens. A shifting vault awaits.", WIDTH / 2, 308);
+          return;
+        }
+        ctx.fillStyle = gameState.screen === "won" ? "#f0d58d" : "#ee947d";
+        ctx.font = "700 42px Georgia, serif";
+        ctx.fillText(gameState.screen === "won" ? "ALL REGIONS UNLOCKED" : "OUT OF TIME", WIDTH / 2, 270);
+        ctx.fillStyle = "#f3ead7";
+        ctx.font = "17px Segoe UI, sans-serif";
+        ctx.fillText(gameState.screen === "won"
+          ? "The Star Relic is secured. The vault is yours."
+          : "Time expired before you could return the Star Relic.", WIDTH / 2, 308);
+        const actionLabel = gameState.screen === "won" ? "PLAY AGAIN" : "RETRY LEVEL";
+        roundedRect(END_BUTTON.x, END_BUTTON.y, END_BUTTON.w, END_BUTTON.h, 8, "#423a2b", "#d0b26f");
+        ctx.fillStyle = "#f5e8cb";
+        ctx.font = "600 14px Segoe UI, sans-serif";
+        ctx.fillText(actionLabel, WIDTH / 2, END_BUTTON.y + 29);
+        roundedRect(MENU_BUTTON.x, MENU_BUTTON.y, MENU_BUTTON.w, MENU_BUTTON.h, 8, "#282725", "#766447");
+        ctx.fillStyle = "#ddd0b5";
+        ctx.font = "600 13px Segoe UI, sans-serif";
+        ctx.fillText("TITLE SCREEN", WIDTH / 2, MENU_BUTTON.y + 26);
+      }
+
+      function handlePointerDown(event) {
+        if (event.button !== 0) return;
+        const pointer = pointerPosition(event);
+        if (gameState.screen === "title") {
+          if (hitRect(pointer.x, pointer.y, START_BUTTON)) beginGame();
+          else if (hitRect(pointer.x, pointer.y, SOUND_BUTTON)) gameState.soundEnabled = !gameState.soundEnabled;
+          return;
+        }
+        if (hitRect(pointer.x, pointer.y, SOUND_BUTTON)) {
+          gameState.soundEnabled = !gameState.soundEnabled;
+          if (gameState.soundEnabled) prepareAudio();
+          return;
+        }
+        if (gameState.screen === "won" || gameState.screen === "gameover") {
+          if (hitRect(pointer.x, pointer.y, END_BUTTON)) {
+            if (gameState.screen === "won") beginGame();
+            else retryLevel();
+          } else if (hitRect(pointer.x, pointer.y, MENU_BUTTON)) {
+            resetGame(1, "title");
+          }
+          return;
+        }
+        if (gameState.screen !== "playing") return;
+
+        const gate = gameState.tradeGates.find(item =>
+          !item.unlocked && distance(pointer, item) < 34
+        );
+        if (gate) {
+          if (distance(gameState.player, gate) < 54) interact({ gate });
+          else addPopup("MOVE CLOSER TO THE GATE", gate.x, gate.y - 36, "#f08c76");
+          return;
+        }
+
+        const artifact = gameState.artifacts.find(item =>
+          !item.collected && distance(pointer, item) < 22
+        );
+        if (artifact) {
+          if (distance(gameState.player, artifact) < 38) collectArtifact(artifact);
+          else addPopup("MOVE CLOSER TO THE RELIC", artifact.x, artifact.y - 22, "#f08c76");
+        }
+      }
+
+      function updatePointerCursor(event) {
+        const pointer = pointerPosition(event);
+        const clickable = gameState.screen === "title"
+          ? hitRect(pointer.x, pointer.y, START_BUTTON) || hitRect(pointer.x, pointer.y, SOUND_BUTTON)
+          : gameState.screen === "won" || gameState.screen === "gameover"
+            ? hitRect(pointer.x, pointer.y, END_BUTTON) || hitRect(pointer.x, pointer.y, MENU_BUTTON) ||
+              hitRect(pointer.x, pointer.y, SOUND_BUTTON)
+            : hitRect(pointer.x, pointer.y, SOUND_BUTTON) ||
+              (gameState.screen === "playing" && (
+                gameState.tradeGates.some(gate => !gate.unlocked && distance(pointer, gate) < 34) ||
+                gameState.artifacts.some(item => !item.collected && distance(pointer, item) < 22)
+              ));
+        canvas.style.cursor = clickable ? "pointer" : "default";
+      }
+
+      function render(time) {
+        ctx.clearRect(0, 0, WIDTH, HEIGHT);
+        ctx.save();
+        if (gameState.shakeAmount > 0) {
+          ctx.translate(
+            (Math.random() * 2 - 1) * gameState.shakeAmount,
+            (Math.random() * 2 - 1) * gameState.shakeAmount
+          );
+        }
+        drawFloor();
+        drawExit();
+        drawGateGuides(time);
+        drawShiftingBlocks(time);
+        for (const gate of gameState.tradeGates) drawGate(gate);
+        drawArtifacts(time);
+        drawPlayer(time);
+        drawParticles();
+        drawPopups();
+        ctx.restore();
+        drawHud();
+        drawOverlay();
+      }
+
+      function frame(timestamp) {
+        const dt = Math.min((timestamp - lastTime) / 1000 || 0, .04);
+        lastTime = timestamp;
+        update(dt);
+        render(timestamp);
+        requestAnimationFrame(frame);
+      }
+
+      window.addEventListener("keydown", event => {
+        const key = event.key.toLowerCase();
+        if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) event.preventDefault();
+        if (key === "r" && !event.repeat) {
+          if (gameState.screen === "title") beginGame();
+          else retryLevel();
+          return;
+        }
+        if (gameState.screen === "title" && (key === "enter" || key === " ")) {
+          event.preventDefault();
+          beginGame();
+          return;
+        }
+        if ((key === "e" || key === " ") && !event.repeat) interact();
+        if ((key === "q" || key === "f") && !event.repeat) dropOldest();
+        keys.add(key);
+      });
+
+      window.addEventListener("keyup", event => keys.delete(event.key.toLowerCase()));
+      window.addEventListener("blur", () => keys.clear());
+      canvas.addEventListener("pointerdown", handlePointerDown);
+      canvas.addEventListener("pointermove", updatePointerCursor);
+      window.addEventListener("resize", resizeCanvas);
+
+      resizeCanvas();
+      resetGame(1, "title");
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>
