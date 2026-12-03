@@ -185,6 +185,12 @@
       } catch (error) {
         storedSoundSetting = true;
       }
+      let vaultRuns = 0;
+      try {
+        vaultRuns = Number.parseInt(localStorage.getItem("relic-exchange-runs") || "0", 10) || 0;
+      } catch (error) {
+        vaultRuns = 0;
+      }
       const regionNames = {
         start: "START HALL",
         east: "EAST WING",
@@ -200,6 +206,7 @@
           transitionRemaining: 0,
           shakeAmount: 0,
           tradesCompleted: 0,
+          vaultRuns,
           runElapsed: 0,
           soundEnabled: storedSoundSetting,
           player: { x: 150, y: 145, speed: 205, radius: PLAYER_RADIUS, inventory: [], maxSlots: MAX_SLOTS },
@@ -679,6 +686,13 @@
           if (hasStar) {
             player.inventory = player.inventory.filter(item => item.id !== "star");
             gameState.screen = "won";
+            gameState.vaultRuns++;
+            vaultRuns = gameState.vaultRuns;
+            try {
+              localStorage.setItem("relic-exchange-runs", String(vaultRuns));
+            } catch (error) {
+              vaultRuns = gameState.vaultRuns;
+            }
             addParticles(gameState.exit.x, gameState.exit.y, "#f3d982", 36);
           } else {
             addPopup("BRING THE STAR RELIC HERE", gameState.exit.x, gameState.exit.y - 34, "#f08c76");
@@ -1434,7 +1448,7 @@
         ctx.fillStyle = "#e9cd91";
         ctx.font = "600 13px Segoe UI, sans-serif";
         ctx.fillText(
-          `TRADES COMPLETED: ${gameState.tradesCompleted}   •   RUN TIME: ${Math.floor(runSeconds / 60)}:${String(runSeconds % 60).padStart(2, "0")}`,
+          `TRADES: ${gameState.tradesCompleted}   •   TIME: ${Math.floor(runSeconds / 60)}:${String(runSeconds % 60).padStart(2, "0")}   •   RUNS: ${gameState.vaultRuns}`,
           WIDTH / 2, 334
         );
         const actionLabel = gameState.screen === "won" ? "PLAY AGAIN" : "RETRY LEVEL";
