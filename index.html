@@ -1285,7 +1285,7 @@
           ctx.fillStyle = urgent ? "#ffb5a4" : "#e8d18c";
           ctx.font = "700 10px Segoe UI, sans-serif";
           ctx.textAlign = "center";
-          ctx.fillText("TIME REMAINING", 516, 27);
+          ctx.fillText(urgent ? "URGENT — TIME LEFT" : "TIME REMAINING", 516, 27);
           ctx.font = "700 17px Segoe UI, sans-serif";
           const seconds = Math.ceil(gameState.timeRemaining);
           ctx.fillText(`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`, 516, 46);
