@@ -1375,6 +1375,13 @@
         ctx.fillText(gameState.screen === "won"
           ? "The Star Relic is secured. The vault is yours."
           : "Time expired before you could return the Star Relic.", WIDTH / 2, 308);
+        const runSeconds = Math.max(0, Math.ceil(75 - gameState.timeRemaining));
+        ctx.fillStyle = "#e9cd91";
+        ctx.font = "600 13px Segoe UI, sans-serif";
+        ctx.fillText(
+          `TRADES COMPLETED: ${gameState.tradesCompleted}   •   RUN TIME: ${Math.floor(runSeconds / 60)}:${String(runSeconds % 60).padStart(2, "0")}`,
+          WIDTH / 2, 334
+        );
         const actionLabel = gameState.screen === "won" ? "PLAY AGAIN" : "RETRY LEVEL";
         roundedRect(END_BUTTON.x, END_BUTTON.y, END_BUTTON.w, END_BUTTON.h, 8, "#423a2b", "#d0b26f");
         ctx.fillStyle = "#f5e8cb";
