@@ -206,6 +206,13 @@
       } catch (error) {
         vaultRuns = 0;
       }
+      let bestRunTime = null;
+      try {
+        const storedBest = Number.parseFloat(localStorage.getItem("relic-exchange-best"));
+        if (Number.isFinite(storedBest) && storedBest > 0) bestRunTime = storedBest;
+      } catch (error) {
+        bestRunTime = null;
+      }
       const regionNames = {
         start: "START HALL",
         east: "EAST WING",
@@ -222,6 +229,7 @@
           shakeAmount: 0,
           tradesCompleted: 0,
           vaultRuns,
+          bestRunTime,
           runElapsed: 0,
           soundEnabled: storedSoundSetting,
           player: { x: 150, y: 145, speed: 205, radius: PLAYER_RADIUS, inventory: [], maxSlots: MAX_SLOTS },
@@ -708,6 +716,15 @@
               localStorage.setItem("relic-exchange-runs", String(vaultRuns));
             } catch (error) {
               vaultRuns = gameState.vaultRuns;
+            }
+            if (bestRunTime === null || gameState.runElapsed < bestRunTime) {
+              bestRunTime = gameState.runElapsed;
+              gameState.bestRunTime = bestRunTime;
+              try {
+                localStorage.setItem("relic-exchange-best", String(bestRunTime));
+              } catch (error) {
+                bestRunTime = gameState.bestRunTime;
+              }
             }
             addParticles(gameState.exit.x, gameState.exit.y, "#f3d982", 36);
           } else {
@@ -1470,8 +1487,11 @@
         const runSeconds = Math.max(0, Math.ceil(gameState.runElapsed));
         ctx.fillStyle = "#e9cd91";
         ctx.font = "600 13px Segoe UI, sans-serif";
+        const bestText = gameState.bestRunTime === null
+          ? ""
+          : `   •   BEST: ${Math.floor(gameState.bestRunTime / 60)}:${String(Math.ceil(gameState.bestRunTime % 60)).padStart(2, "0")}`;
         ctx.fillText(
-          `TRADES: ${gameState.tradesCompleted}   •   TIME: ${Math.floor(runSeconds / 60)}:${String(runSeconds % 60).padStart(2, "0")}   •   RUNS: ${gameState.vaultRuns}`,
+          `TRADES: ${gameState.tradesCompleted}   •   TIME: ${Math.floor(runSeconds / 60)}:${String(runSeconds % 60).padStart(2, "0")}   •   RUNS: ${gameState.vaultRuns}${bestText}`,
           WIDTH / 2, 334
         );
         const actionLabel = gameState.screen === "won" ? "PLAY AGAIN" : "RETRY LEVEL";
