@@ -179,6 +179,12 @@
       const touchKeys = new Set();
       const touchPointers = new Map();
       const walls = [];
+      let storedSoundSetting = true;
+      try {
+        storedSoundSetting = localStorage.getItem("relic-exchange-sound") !== "off";
+      } catch (error) {
+        storedSoundSetting = true;
+      }
       const regionNames = {
         start: "START HALL",
         east: "EAST WING",
@@ -194,7 +200,7 @@
           transitionRemaining: 0,
           shakeAmount: 0,
           tradesCompleted: 0,
-          soundEnabled: true,
+          soundEnabled: storedSoundSetting,
           player: { x: 150, y: 145, speed: 205, radius: PLAYER_RADIUS, inventory: [], maxSlots: MAX_SLOTS },
           artifacts: [
             { ...ARTIFACTS.sun, x: 150, y: 235, collected: false },
@@ -259,6 +265,15 @@
       function beginGame() {
         resetGame(1, "playing");
         prepareAudio();
+      }
+
+      function setSoundEnabled(enabled) {
+        gameState.soundEnabled = enabled;
+        try {
+          localStorage.setItem("relic-exchange-sound", enabled ? "on" : "off");
+        } catch (error) {
+          // Keep the setting usable for this session if storage is unavailable.
+        }
       }
 
       function startLevelTwo() {
@@ -1398,11 +1413,11 @@
         const pointer = pointerPosition(event);
         if (gameState.screen === "title") {
           if (hitRect(pointer.x, pointer.y, START_BUTTON)) beginGame();
-          else if (hitRect(pointer.x, pointer.y, SOUND_BUTTON)) gameState.soundEnabled = !gameState.soundEnabled;
+          else if (hitRect(pointer.x, pointer.y, SOUND_BUTTON)) setSoundEnabled(!gameState.soundEnabled);
           return;
         }
         if (hitRect(pointer.x, pointer.y, SOUND_BUTTON)) {
-          gameState.soundEnabled = !gameState.soundEnabled;
+          setSoundEnabled(!gameState.soundEnabled);
           if (gameState.soundEnabled) prepareAudio();
           return;
         }
