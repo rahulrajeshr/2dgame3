@@ -200,6 +200,7 @@
           transitionRemaining: 0,
           shakeAmount: 0,
           tradesCompleted: 0,
+          runElapsed: 0,
           soundEnabled: storedSoundSetting,
           player: { x: 150, y: 145, speed: 205, radius: PLAYER_RADIUS, inventory: [], maxSlots: MAX_SLOTS },
           artifacts: [
@@ -714,6 +715,7 @@
 
       function update(dt) {
         if (gameState.screen === "paused") return;
+        if (gameState.screen === "playing") gameState.runElapsed += dt;
         gameState.shakeAmount = Math.max(0, gameState.shakeAmount - dt * 7);
         if (gameState.screen === "level1clear") {
           gameState.transitionRemaining -= dt;
@@ -1390,7 +1392,7 @@
         ctx.fillText(gameState.screen === "won"
           ? "The Star Relic is secured. The vault is yours."
           : "Time expired before you could return the Star Relic.", WIDTH / 2, 308);
-        const runSeconds = Math.max(0, Math.ceil(75 - gameState.timeRemaining));
+        const runSeconds = Math.max(0, Math.ceil(gameState.runElapsed));
         ctx.fillStyle = "#e9cd91";
         ctx.font = "600 13px Segoe UI, sans-serif";
         ctx.fillText(
