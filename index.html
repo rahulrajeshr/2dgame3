@@ -231,6 +231,7 @@
           vaultRuns,
           bestRunTime,
           runElapsed: 0,
+          lowTimeWarning: false,
           soundEnabled: storedSoundSetting,
           player: { x: 150, y: 145, speed: 205, radius: PLAYER_RADIUS, inventory: [], maxSlots: MAX_SLOTS },
           artifacts: [
@@ -253,6 +254,7 @@
       function configureLevelTwo() {
         gameState.level = 2;
         gameState.timeRemaining = 75;
+        gameState.lowTimeWarning = false;
         gameState.transitionRemaining = 0;
         gameState.shakeAmount = 0;
         gameState.player.x = 150;
@@ -802,6 +804,11 @@
           }
           if (gameState.level === 2 && gameState.timeRemaining !== null) {
             gameState.timeRemaining = Math.max(0, gameState.timeRemaining - dt);
+            if (gameState.timeRemaining < 20 && !gameState.lowTimeWarning) {
+              gameState.lowTimeWarning = true;
+              playSound("rumble");
+              addPopup("20 SECONDS REMAIN", WIDTH / 2, 115, "#ffb5a4");
+            }
             if (gameState.timeRemaining === 0) {
               gameState.screen = "gameover";
               addPopup("TIME EXPIRED", WIDTH / 2, HEIGHT / 2, "#f08c76");
