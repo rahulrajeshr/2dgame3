@@ -544,6 +544,22 @@
         return gameState.tradeGates.find(gate => !gate.unlocked && distance(gameState.player, gate) < 54);
       }
 
+      function currentObjective() {
+        const star = gameState.player.inventory.find(item => item.id === "star");
+        const sanctumGate = gameState.tradeGates.find(gate => gate.opensRegionId === "sanctum");
+        if (gameState.level === 2 && sanctumGate && sanctumGate.unlocked) {
+          return star ? "Return the Star Relic to the exit" : "Find the Star Relic in the Sanctum";
+        }
+
+        const gate = gameState.tradeGates.find(item => !item.unlocked);
+        if (!gate) return "Return to the exit";
+        const required = ARTIFACTS[gate.requires];
+        const carryingRequired = gameState.player.inventory.some(item => item.id === gate.requires);
+        return carryingRequired
+          ? `Trade ${required.name} at the ${regionLabel(gate.opensRegionId)} gate`
+          : `Find ${required.name} to unlock the ${regionLabel(gate.opensRegionId)}`;
+      }
+
       function collectArtifact(artifact) {
         const player = gameState.player;
         if (player.inventory.length >= player.maxSlots) {
@@ -1244,6 +1260,12 @@
         ctx.fillStyle = "#9e9c92";
         ctx.font = "11px Segoe UI, sans-serif";
         ctx.fillText(regionLabel(gameState.currentRegion), 820, 54);
+
+        roundedRect(220, 562, 520, 25, 7, "#141615eF", "#625a49");
+        ctx.textAlign = "center";
+        ctx.fillStyle = "#e9cd91";
+        ctx.font = "600 11px Segoe UI, sans-serif";
+        ctx.fillText(`OBJECTIVE  ${currentObjective()}`, WIDTH / 2, 579);
       }
 
       function drawPopups() {
