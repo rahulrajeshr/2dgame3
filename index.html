@@ -572,13 +572,16 @@
           { x: player.x, y: player.y + 32 },
           { x: player.x, y: player.y - 32 }
         ];
+        const blockingRects = walls.concat(
+          gameState.shiftingBlocks.filter(block => block.kind === "barrier")
+        );
         const spot = dropSpots.find(candidate =>
           candidate.x > 52 && candidate.x < 908 &&
           candidate.y > 94 && candidate.y < 548 &&
-          walls.every(rect => {
+          blockingRects.every(rect => {
             const nearestX = Math.max(rect.x, Math.min(candidate.x, rect.x + rect.w));
             const nearestY = Math.max(rect.y, Math.min(candidate.y, rect.y + rect.h));
-            return Math.hypot(candidate.x - nearestX, candidate.y - nearestY) >= 10;
+            return Math.hypot(candidate.x - nearestX, candidate.y - nearestY) >= 12;
           })
         );
         if (!spot) {
