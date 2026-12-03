@@ -1247,6 +1247,10 @@
           roundedRect(x, 27, 39, 29, 6, "#252728", "#625a49");
           const item = gameState.player.inventory[i];
           if (item) drawArtifactIcon(item, x + 19.5, 41.5, 8);
+          ctx.fillStyle = "#8e8878";
+          ctx.font = "700 8px Segoe UI, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText(`S${i + 1}`, x + 19.5, 63);
         }
 
         ctx.fillStyle = "#d5bc83";
