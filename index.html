@@ -118,6 +118,10 @@
     }
 
     .touch-actions button { min-height: 42px; padding: 0 12px; }
+    .touch-controls button:focus-visible {
+      outline: 3px solid #f0d58d;
+      outline-offset: 2px;
+    }
 
     @media (pointer: coarse), (max-width: 760px) {
       .touch-controls { display: flex; }
