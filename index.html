@@ -1412,6 +1412,10 @@
           ctx.fillStyle = "#f3ead7";
           ctx.font = "17px Segoe UI, sans-serif";
           ctx.fillText("The vault will wait. Take a moment.", WIDTH / 2, 270);
+          const pausedSeconds = Math.max(0, Math.ceil(gameState.runElapsed));
+          ctx.fillStyle = "#bdb19a";
+          ctx.font = "600 12px Segoe UI, sans-serif";
+          ctx.fillText(`ACTIVE TIME: ${Math.floor(pausedSeconds / 60)}:${String(pausedSeconds % 60).padStart(2, "0")}`, WIDTH / 2, 294);
           roundedRect(PAUSE_RESUME_BUTTON.x, PAUSE_RESUME_BUTTON.y,
             PAUSE_RESUME_BUTTON.w, PAUSE_RESUME_BUTTON.h, 8, "#423a2b", "#d0b26f");
           ctx.fillStyle = "#f5e8cb";
