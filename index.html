@@ -64,6 +64,55 @@
     }
 
     .help b { color: #e9cd91; font-weight: 600; }
+
+    .touch-controls {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      max-width: 480px;
+      margin: 18px auto 0;
+      padding: 0 8px;
+      touch-action: none;
+    }
+
+    .touch-pad {
+      display: grid;
+      grid-template-areas: ". up ." "left . right" ". down .";
+      grid-template-columns: repeat(3, 44px);
+      grid-template-rows: repeat(3, 44px);
+      gap: 3px;
+    }
+
+    .touch-controls button {
+      border: 1px solid #806c48;
+      border-radius: 9px;
+      background: #292722eF;
+      color: #f3ead7;
+      font: 600 12px "Segoe UI", Arial, sans-serif;
+      touch-action: none;
+      user-select: none;
+    }
+
+    .touch-pad button { font-size: 19px; }
+    .touch-up { grid-area: up; }
+    .touch-left { grid-area: left; }
+    .touch-right { grid-area: right; }
+    .touch-down { grid-area: down; }
+
+    .touch-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 7px;
+      max-width: 190px;
+    }
+
+    .touch-actions button { min-height: 42px; padding: 0 12px; }
+
+    @media (pointer: coarse), (max-width: 760px) {
+      .touch-controls { display: flex; }
+    }
   </style>
 </head>
 <body>
@@ -71,6 +120,19 @@
     <h1>The Relic Exchange</h1>
     <div class="frame">
       <canvas id="game" width="960" height="600" aria-label="The Relic Exchange game"></canvas>
+    </div>
+    <div class="touch-controls" aria-label="Touch controls">
+      <div class="touch-pad" aria-label="Movement">
+        <button class="touch-up" type="button" data-key="arrowup" aria-label="Move up">↑</button>
+        <button class="touch-left" type="button" data-key="arrowleft" aria-label="Move left">←</button>
+        <button class="touch-right" type="button" data-key="arrowright" aria-label="Move right">→</button>
+        <button class="touch-down" type="button" data-key="arrowdown" aria-label="Move down">↓</button>
+      </div>
+      <div class="touch-actions" aria-label="Actions">
+        <button type="button" data-action="interact">PICK UP / TRADE</button>
+        <button type="button" data-action="drop">DROP</button>
+        <button type="button" data-action="pause">PAUSE</button>
+      </div>
     </div>
     <div class="help">
       <span><b>WASD / Arrows</b> move</span>
@@ -85,6 +147,7 @@
       "use strict";
 
       const canvas = document.querySelector("#game");
+      const touchControls = document.querySelector(".touch-controls");
       const ctx = canvas.getContext("2d");
       const WIDTH = 960;
       const HEIGHT = 600;
@@ -112,6 +175,8 @@
       let audioContext = null;
       let deviceScale = 1;
       const keys = new Set();
+      const touchKeys = new Set();
+      const touchPointers = new Map();
       const walls = [];
       const regionNames = {
         start: "START HALL",
@@ -210,6 +275,8 @@
         else if (gameState.screen === "paused") gameState.screen = "playing";
         else return;
         keys.clear();
+        touchKeys.clear();
+        touchPointers.clear();
       }
 
       function resizeCanvas() {
@@ -217,6 +284,17 @@
         canvas.width = Math.round(WIDTH * deviceScale);
         canvas.height = Math.round(HEIGHT * deviceScale);
         ctx.setTransform(deviceScale, 0, 0, deviceScale, 0, 0);
+      }
+
+      function isMovementKeyDown(key) {
+        return keys.has(key) || touchKeys.has(key);
+      }
+
+      function releaseTouchPointer(pointerId) {
+        const key = touchPointers.get(pointerId);
+        if (!key) return;
+        touchPointers.delete(pointerId);
+        if (![...touchPointers.values()].includes(key)) touchKeys.delete(key);
       }
 
       function hitRect(x, y, rect) {
@@ -447,10 +525,10 @@
         const player = gameState.player;
         let dx = 0;
         let dy = 0;
-        if (keys.has("arrowleft") || keys.has("a")) dx--;
-        if (keys.has("arrowright") || keys.has("d")) dx++;
-        if (keys.has("arrowup") || keys.has("w")) dy--;
-        if (keys.has("arrowdown") || keys.has("s")) dy++;
+        if (isMovementKeyDown("arrowleft") || keys.has("a")) dx--;
+        if (isMovementKeyDown("arrowright") || keys.has("d")) dx++;
+        if (isMovementKeyDown("arrowup") || keys.has("w")) dy--;
+        if (isMovementKeyDown("arrowdown") || keys.has("s")) dy++;
         if (dx && dy) {
           dx *= Math.SQRT1_2;
           dy *= Math.SQRT1_2;
@@ -1400,8 +1478,32 @@
       });
 
       window.addEventListener("keyup", event => keys.delete(event.key.toLowerCase()));
+      touchControls.addEventListener("pointerdown", event => {
+        const button = event.target.closest("button");
+        if (!button) return;
+        event.preventDefault();
+        const key = button.dataset.key;
+        if (key) {
+          touchPointers.set(event.pointerId, key);
+          touchKeys.add(key);
+          return;
+        }
+        if (button.dataset.action === "interact") interact();
+        else if (button.dataset.action === "drop") dropOldest();
+        else if (button.dataset.action === "pause") togglePause();
+      });
+      touchControls.addEventListener("pointerup", event => {
+        releaseTouchPointer(event.pointerId);
+      });
+      touchControls.addEventListener("pointercancel", event => {
+        releaseTouchPointer(event.pointerId);
+      });
+      window.addEventListener("pointerup", event => releaseTouchPointer(event.pointerId));
+      window.addEventListener("pointercancel", event => releaseTouchPointer(event.pointerId));
       window.addEventListener("blur", () => {
         keys.clear();
+        touchKeys.clear();
+        touchPointers.clear();
         if (gameState.screen === "playing") togglePause();
       });
       canvas.addEventListener("pointerdown", handlePointerDown);
