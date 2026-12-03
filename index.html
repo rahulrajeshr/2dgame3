@@ -567,6 +567,12 @@
       function currentObjective() {
         const star = gameState.player.inventory.find(item => item.id === "star");
         const sanctumGate = gameState.tradeGates.find(gate => gate.opensRegionId === "sanctum");
+        const nearbyArtifact = gameState.artifacts.find(item =>
+          !item.collected && distance(gameState.player, item) < 28
+        );
+        if (nearbyArtifact && gameState.player.inventory.length < gameState.player.maxSlots) {
+          return `Press E to collect ${nearbyArtifact.name}`;
+        }
         const nearbyGate = nearestGate();
         if (nearbyGate) {
           const required = ARTIFACTS[nearbyGate.requires];
