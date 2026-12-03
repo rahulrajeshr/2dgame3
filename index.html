@@ -574,6 +574,7 @@
       function currentObjective() {
         const star = gameState.player.inventory.find(item => item.id === "star");
         const sanctumGate = gameState.tradeGates.find(gate => gate.opensRegionId === "sanctum");
+        const gatesLeft = gameState.tradeGates.filter(gate => !gate.unlocked).length;
         const nearbyArtifact = gameState.artifacts.find(item =>
           !item.collected && distance(gameState.player, item) < 28
         );
@@ -597,8 +598,8 @@
         const required = ARTIFACTS[gate.requires];
         const carryingRequired = gameState.player.inventory.some(item => item.id === gate.requires);
         return carryingRequired
-          ? `Trade ${required.name} at the ${regionLabel(gate.opensRegionId)} gate`
-          : `Find ${required.name} to unlock the ${regionLabel(gate.opensRegionId)}`;
+          ? `Trade ${required.name} at the ${regionLabel(gate.opensRegionId)} gate (${gatesLeft} left)`
+          : `Find ${required.name} to unlock the ${regionLabel(gate.opensRegionId)} (${gatesLeft} left)`;
       }
 
       function collectArtifact(artifact) {
