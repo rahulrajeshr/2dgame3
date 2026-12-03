@@ -76,6 +76,7 @@
       <span><b>WASD / Arrows</b> move</span>
       <span><b>E / Space</b> pick up or trade</span>
       <span><b>Q / F</b> drop oldest relic</span>
+      <span><b>P / Esc</b> pause</span>
       <span><b>R</b> restart</span>
     </div>
   </main>
@@ -95,6 +96,9 @@
       const START_BUTTON = { x: 360, y: 380, w: 240, h: 56 };
       const END_BUTTON = { x: 370, y: 350, w: 220, h: 48 };
       const MENU_BUTTON = { x: 370, y: 410, w: 220, h: 42 };
+      const PAUSE_RESUME_BUTTON = { x: 370, y: 322, w: 220, h: 48 };
+      const PAUSE_RETRY_BUTTON = { x: 370, y: 380, w: 220, h: 42 };
+      const PAUSE_MENU_BUTTON = { x: 370, y: 432, w: 220, h: 40 };
       const SOUND_BUTTON = { x: 704, y: 14, w: 124, h: 36 };
       const ARTIFACTS = {
         sun: { id: "sun", name: "Sun Coin", color: "#e5aa4a", shape: "coin" },
@@ -199,6 +203,13 @@
 
       function retryLevel() {
         resetGame(gameState.level, "playing");
+      }
+
+      function togglePause() {
+        if (gameState.screen === "playing") gameState.screen = "paused";
+        else if (gameState.screen === "paused") gameState.screen = "playing";
+        else return;
+        keys.clear();
       }
 
       function resizeCanvas() {
@@ -586,6 +597,7 @@
       }
 
       function update(dt) {
+        if (gameState.screen === "paused") return;
         gameState.shakeAmount = Math.max(0, gameState.shakeAmount - dt * 7);
         if (gameState.screen === "level1clear") {
           gameState.transitionRemaining -= dt;
@@ -1212,6 +1224,29 @@
         ctx.fillStyle = "#0e1010c9";
         ctx.fillRect(0, HUD_HEIGHT, WIDTH, HEIGHT - HUD_HEIGHT);
         ctx.textAlign = "center";
+        if (gameState.screen === "paused") {
+          ctx.fillStyle = "#f0d58d";
+          ctx.font = "700 42px Georgia, serif";
+          ctx.fillText("PAUSED", WIDTH / 2, 232);
+          ctx.fillStyle = "#f3ead7";
+          ctx.font = "17px Segoe UI, sans-serif";
+          ctx.fillText("The vault will wait. Take a moment.", WIDTH / 2, 270);
+          roundedRect(PAUSE_RESUME_BUTTON.x, PAUSE_RESUME_BUTTON.y,
+            PAUSE_RESUME_BUTTON.w, PAUSE_RESUME_BUTTON.h, 8, "#423a2b", "#d0b26f");
+          ctx.fillStyle = "#f5e8cb";
+          ctx.font = "600 14px Segoe UI, sans-serif";
+          ctx.fillText("RESUME  (P / ESC)", WIDTH / 2, PAUSE_RESUME_BUTTON.y + 29);
+          roundedRect(PAUSE_RETRY_BUTTON.x, PAUSE_RETRY_BUTTON.y,
+            PAUSE_RETRY_BUTTON.w, PAUSE_RETRY_BUTTON.h, 8, "#282725", "#766447");
+          ctx.fillStyle = "#ddd0b5";
+          ctx.font = "600 13px Segoe UI, sans-serif";
+          ctx.fillText("RETRY LEVEL", WIDTH / 2, PAUSE_RETRY_BUTTON.y + 26);
+          roundedRect(PAUSE_MENU_BUTTON.x, PAUSE_MENU_BUTTON.y,
+            PAUSE_MENU_BUTTON.w, PAUSE_MENU_BUTTON.h, 8, "#282725", "#766447");
+          ctx.fillStyle = "#ddd0b5";
+          ctx.fillText("TITLE SCREEN", WIDTH / 2, PAUSE_MENU_BUTTON.y + 25);
+          return;
+        }
         if (gameState.screen === "level1clear") {
           ctx.fillStyle = "#f0d58d";
           ctx.font = "700 42px Georgia, serif";
@@ -1262,6 +1297,12 @@
           }
           return;
         }
+        if (gameState.screen === "paused") {
+          if (hitRect(pointer.x, pointer.y, PAUSE_RESUME_BUTTON)) togglePause();
+          else if (hitRect(pointer.x, pointer.y, PAUSE_RETRY_BUTTON)) retryLevel();
+          else if (hitRect(pointer.x, pointer.y, PAUSE_MENU_BUTTON)) resetGame(1, "title");
+          return;
+        }
         if (gameState.screen !== "playing") return;
 
         const gate = gameState.tradeGates.find(item =>
@@ -1289,6 +1330,11 @@
           : gameState.screen === "won" || gameState.screen === "gameover"
             ? hitRect(pointer.x, pointer.y, END_BUTTON) || hitRect(pointer.x, pointer.y, MENU_BUTTON) ||
               hitRect(pointer.x, pointer.y, SOUND_BUTTON)
+            : gameState.screen === "paused"
+              ? hitRect(pointer.x, pointer.y, PAUSE_RESUME_BUTTON) ||
+                hitRect(pointer.x, pointer.y, PAUSE_RETRY_BUTTON) ||
+                hitRect(pointer.x, pointer.y, PAUSE_MENU_BUTTON) ||
+                hitRect(pointer.x, pointer.y, SOUND_BUTTON)
             : hitRect(pointer.x, pointer.y, SOUND_BUTTON) ||
               (gameState.screen === "playing" && (
                 gameState.tradeGates.some(gate => !gate.unlocked && distance(pointer, gate) < 34) ||
@@ -1336,6 +1382,10 @@
           else retryLevel();
           return;
         }
+        if ((key === "p" || key === "escape") && !event.repeat) {
+          togglePause();
+          return;
+        }
         if (gameState.screen === "title" && (key === "enter" || key === " ")) {
           event.preventDefault();
           beginGame();
@@ -1347,7 +1397,10 @@
       });
 
       window.addEventListener("keyup", event => keys.delete(event.key.toLowerCase()));
-      window.addEventListener("blur", () => keys.clear());
+      window.addEventListener("blur", () => {
+        keys.clear();
+        if (gameState.screen === "playing") togglePause();
+      });
       canvas.addEventListener("pointerdown", handlePointerDown);
       canvas.addEventListener("pointermove", updatePointerCursor);
       window.addEventListener("resize", resizeCanvas);
