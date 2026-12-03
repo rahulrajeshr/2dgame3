@@ -567,6 +567,14 @@
       function currentObjective() {
         const star = gameState.player.inventory.find(item => item.id === "star");
         const sanctumGate = gameState.tradeGates.find(gate => gate.opensRegionId === "sanctum");
+        const nearbyGate = nearestGate();
+        if (nearbyGate) {
+          const required = ARTIFACTS[nearbyGate.requires];
+          const carryingRequired = gameState.player.inventory.some(item => item.id === nearbyGate.requires);
+          return carryingRequired
+            ? `Press E to trade ${required.name}`
+            : `Needs ${required.name} — carry it to this gate`;
+        }
         if (gameState.level === 2 && sanctumGate && sanctumGate.unlocked) {
           return star ? "Return the Star Relic to the exit" : "Find the Star Relic in the Sanctum";
         }
