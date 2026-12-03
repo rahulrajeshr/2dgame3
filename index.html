@@ -1256,6 +1256,25 @@
         ctx.font = "700 19px Segoe UI, sans-serif";
         ctx.fillText(String(gameState.tradesCompleted), 270, 45);
 
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#d5bc83";
+        ctx.font = "700 11px Segoe UI, sans-serif";
+        ctx.fillText("REGIONS", 340, 21);
+        const regionStatus = [
+          { x: 342, label: "START", unlocked: true },
+          { x: 395, label: "EAST", unlocked: Boolean(gameState.tradeGates[0] && gameState.tradeGates[0].unlocked) },
+          { x: 448, label: "VAULT", unlocked: Boolean(gameState.tradeGates[1] && gameState.tradeGates[1].unlocked) }
+        ];
+        for (const status of regionStatus) {
+          ctx.fillStyle = status.unlocked ? "#87c8a3" : "#625f55";
+          ctx.beginPath();
+          ctx.arc(status.x, 39, 5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = status.unlocked ? "#d9e5c9" : "#858075";
+          ctx.font = "700 9px Segoe UI, sans-serif";
+          ctx.fillText(status.label, status.x + 9, 43);
+        }
+
         if (gameState.level === 2 && gameState.timeRemaining !== null) {
           const urgent = gameState.timeRemaining < 20;
           roundedRect(445, 12, 142, 42, 8, urgent ? "#572d2a" : "#302d24", urgent ? "#e27b67" : "#a18b55");
