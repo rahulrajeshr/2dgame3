@@ -149,6 +149,7 @@
       const canvas = document.querySelector("#game");
       const touchControls = document.querySelector(".touch-controls");
       const ctx = canvas.getContext("2d");
+      const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
       const WIDTH = 960;
       const HEIGHT = 600;
       const HUD_HEIGHT = 64;
@@ -348,6 +349,7 @@
       }
 
       function triggerShake(amount) {
+        if (prefersReducedMotion.matches) return;
         gameState.shakeAmount = Math.max(gameState.shakeAmount, amount);
       }
 
@@ -386,6 +388,7 @@
       }
 
       function addRingParticle(x, y, color) {
+        if (prefersReducedMotion.matches) return;
         addParticle({ x, y, color, radius: 5, life: .72, maxLife: .72, shape: "ring" });
       }
 
@@ -400,6 +403,7 @@
       }
 
       function addParticles(x, y, color, count = 12) {
+        if (prefersReducedMotion.matches) return;
         for (let i = 0; i < count; i++) {
           const angle = Math.random() * Math.PI * 2;
           const speed = 25 + Math.random() * 95;
@@ -944,7 +948,9 @@
           ctx.stroke();
           ctx.setLineDash([]);
 
-          const progress = (Math.sin(time / 300 + gate.x) + 1) / 2;
+          const progress = prefersReducedMotion.matches
+            ? .5
+            : (Math.sin(time / 300 + gate.x) + 1) / 2;
           const runeX = gate.x + (target.x - gate.x) * progress;
           const runeY = gate.y + (target.y - gate.y) * progress;
           ctx.fillStyle = "#fff0bc";
@@ -1023,7 +1029,9 @@
           ctx.stroke();
 
           if (blockTimeToReverse(block) <= .8) {
-            const pulse = .45 + (Math.sin(time / 70) + 1) * .25;
+            const pulse = prefersReducedMotion.matches
+              ? .7
+              : .45 + (Math.sin(time / 70) + 1) * .25;
             ctx.globalAlpha = pulse;
             ctx.fillStyle = "#ffb36b";
             ctx.beginPath();
@@ -1087,7 +1095,7 @@
       function drawArtifacts(time) {
         for (const artifact of gameState.artifacts) {
           if (artifact.collected) continue;
-          const bob = Math.sin(time / 330 + artifact.x) * 3;
+          const bob = prefersReducedMotion.matches ? 0 : Math.sin(time / 330 + artifact.x) * 3;
           const glow = ctx.createRadialGradient(artifact.x, artifact.y + bob, 2, artifact.x, artifact.y + bob, 27);
           glow.addColorStop(0, `${artifact.color}55`);
           glow.addColorStop(1, `${artifact.color}00`);
@@ -1174,7 +1182,7 @@
 
       function drawPlayer(time) {
         const player = gameState.player;
-        const bob = Math.sin(time / 100) * 1.2;
+        const bob = prefersReducedMotion.matches ? 0 : Math.sin(time / 100) * 1.2;
         ctx.fillStyle = "#0008";
         ctx.beginPath();
         ctx.ellipse(player.x, player.y + 10, 13, 6, 0, 0, Math.PI * 2);
@@ -1191,7 +1199,7 @@
         ctx.arc(player.x, player.y + 1 + bob, 6, Math.PI, Math.PI * 2);
         ctx.fill();
         player.inventory.forEach((item, index) => {
-          const angle = time / 620 + index * Math.PI;
+          const angle = (prefersReducedMotion.matches ? 0 : time / 620) + index * Math.PI;
           const orbitX = player.x + Math.cos(angle) * 22;
           const orbitY = player.y + Math.sin(angle) * 15 - 5;
           ctx.globalAlpha = .86;
@@ -1449,7 +1457,7 @@
       function render(time) {
         ctx.clearRect(0, 0, WIDTH, HEIGHT);
         ctx.save();
-        if (gameState.shakeAmount > 0) {
+        if (!prefersReducedMotion.matches && gameState.shakeAmount > 0) {
           ctx.translate(
             (Math.random() * 2 - 1) * gameState.shakeAmount,
             (Math.random() * 2 - 1) * gameState.shakeAmount
